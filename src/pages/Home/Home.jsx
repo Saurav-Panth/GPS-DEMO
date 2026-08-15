@@ -44,6 +44,8 @@ function Home({ user }) {
           assignedDriver={ride.assignedDriver}
           driverPosition={ride.driverPosition}
           recenterSignal={recenterSignal}
+          onLocateUser={handleLocateUser}
+          isLocating={location.isLocating}
         />
 
         {menuOpen && (

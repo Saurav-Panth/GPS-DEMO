@@ -23,7 +23,7 @@ function BottomSheet({
   onLocateUser,
   ride,
 }) {
-  const [sheetState, setSheetState] = useState(STATES.CLOSED)
+  const [sheetState, setSheetState] = useState(STATES.PARTIAL)
   const [isDragging, setIsDragging] = useState(false)
   const [dragOffset, setDragOffset] = useState(0)
 

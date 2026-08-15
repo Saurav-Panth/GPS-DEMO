@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import {
   MapContainer,
@@ -26,10 +26,66 @@ const driverIcon = createMarkerIcon('driver-marker', 'Go')
 
 function MapBehavior({ pickup, destination, route, recenterSignal }) {
   const map = useMap()
+  const hasInitialized = useRef(false)
 
+  // Invalidate map size on mount, orientation change, and window resize
   useEffect(() => {
+    const handleResize = () => {
+      map.invalidateSize()
+    }
+
+    // Call immediately and after layout rendering
+    map.invalidateSize()
+    const timer1 = setTimeout(() => map.invalidateSize(), 100)
+    const timer2 = setTimeout(() => map.invalidateSize(), 350)
+
+    window.addEventListener('resize', handleResize)
+    window.addEventListener('orientationchange', handleResize)
+
+    // Attach ResizeObserver to the container
+    const container = map.getContainer()
+    let observer = null
+    if (window.ResizeObserver && container) {
+      observer = new ResizeObserver(() => {
+        map.invalidateSize()
+      })
+      observer.observe(container)
+    }
+
+    return () => {
+      clearTimeout(timer1)
+      clearTimeout(timer2)
+      window.removeEventListener('resize', handleResize)
+      window.removeEventListener('orientationchange', handleResize)
+      if (observer) {
+        observer.disconnect()
+      }
+    }
+  }, [map])
+
+  // Responsive padding calculation so routes & markers are never obscured by header or bottom sheet
+  const getBoundsPadding = () => {
+    const isMobile = window.innerWidth < 768
+    if (isMobile) {
+      return {
+        paddingTopLeft: [20, 84], // Avoid header
+        paddingBottomRight: [20, 240], // Avoid bottom sheet
+        maxZoom: 15,
+      }
+    }
+    return {
+      paddingTopLeft: [60, 60],
+      paddingBottomRight: [60, 60],
+      maxZoom: 15,
+    }
+  }
+
+  // Adjust view when destination, route, or pickup changes
+  useEffect(() => {
+    map.invalidateSize()
+
     if (route?.coordinates?.length) {
-      map.fitBounds(route.coordinates, { padding: [58, 58], maxZoom: 15 })
+      map.fitBounds(route.coordinates, getBoundsPadding())
       return
     }
 
@@ -39,17 +95,30 @@ function MapBehavior({ pickup, destination, route, recenterSignal }) {
           [pickup.latitude, pickup.longitude],
           [destination.latitude, destination.longitude],
         ],
-        { padding: [58, 58], maxZoom: 15 },
+        getBoundsPadding(),
       )
       return
     }
 
     if (pickup) {
-      map.setView([pickup.latitude, pickup.longitude], 14)
+      // Offset slightly on mobile so the marker is in the top-center of the screen above the sheet
+      const isMobile = window.innerWidth < 768
+      const zoom = 14
+      map.setView([pickup.latitude, pickup.longitude], zoom)
+      if (isMobile && !hasInitialized.current) {
+        hasInitialized.current = true
+        // Center nicely on mobile
+        setTimeout(() => {
+          map.invalidateSize()
+          map.setView([pickup.latitude, pickup.longitude], zoom)
+        }, 200)
+      }
     }
   }, [destination, map, pickup, route])
 
+  // Recenter explicitly on signal
   useEffect(() => {
+    map.invalidateSize()
     if (pickup) {
       map.setView([pickup.latitude, pickup.longitude], 14)
     } else {
@@ -67,6 +136,8 @@ function MapView({
   assignedDriver,
   driverPosition,
   recenterSignal,
+  onLocateUser,
+  isLocating,
 }) {
   const center = pickup
     ? [pickup.latitude, pickup.longitude]
@@ -126,13 +197,42 @@ function MapView({
         )}
       </MapContainer>
 
+      {/* Floating On-Map Action Controls */}
+      <div className="map-floating-controls" aria-label="Map actions">
+        {onLocateUser && (
+          <button
+            type="button"
+            className="map-action-btn map-locate-btn"
+            onClick={onLocateUser}
+            aria-label="Locate my position on GPS"
+            title="Locate my position"
+            disabled={isLocating}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={isLocating ? 'spin-icon' : ''}
+            >
+              <polygon points="3 11 22 2 13 21 11 13 3 11" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {/* Live Status overlay card */}
       <div className="map-card map-status">
         <span className="status-kicker">Live demo</span>
         <strong>{pickup ? pickup.name : 'Choose pickup'}</strong>
         <p>
           {route?.isFallback
-            ? 'Using a demo fallback route because OSRM was unavailable.'
-            : 'OpenStreetMap is active and ready.'}
+            ? 'Using demo fallback route (OSRM offline).'
+            : 'OpenStreetMap is active.'}
         </p>
       </div>
     </section>
@@ -140,3 +240,4 @@ function MapView({
 }
 
 export default MapView
+
